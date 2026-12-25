@@ -197,15 +197,23 @@ function startApp(){
       calc:v=>{const pct=r2(v[1]/v[0]*100);const price=Math.min(r2((20-pct+17)/100),0.22);return{pct,money:r2(price*v[0])}}},
     tryb:{name:"Trybowanie",short:"Trybow.",keys:["noga","kosci"],labels:["Noga trybowana","Kosci"],ph:["120","10"],
       ok:v=>v[0]>=0&&v[1]>=0&&(v[0]>0||v[1]>0),
-      calc:v=>({pct:null,money:r2(v[0]*0.5)})},
+      calc:(v,d)=>{if(!isNew(d))return{pct:null,money:r2(v[0]*0.5)};
+        const P=share(v[0],v[0]+v[1]);if(P==null)return{pct:null,money:0};
+        const rate=Math.max(0,Math.min(53,50+Math.floor((P-7960)/100)))/100;
+        return{pct:P/100,money:r2(v[0]*rate),rate}}},
     indyk:{name:"Indyk",short:"Indyk",keys:["udo","kosci"],labels:["Udo z indyka","Kosci"],ph:["80","15"],
       ok:v=>v[0]>=0&&v[1]>=0&&(v[0]>0||v[1]>0),
-      calc:v=>({pct:null,money:r2((v[0]+v[1])*0.3)})}
+      calc:(v,d)=>{if(!isNew(d))return{pct:null,money:r2((v[0]+v[1])*0.3)};
+        const P=share(v[0],v[0]+v[1]);if(P==null)return{pct:null,money:0};
+        const rate=Math.max(0,Math.min(35,35+Math.floor((P-8660)/100)))/100;
+        return{pct:P/100,money:r2((v[0]+v[1])*rate),rate}}}
   };
   const ORDER=["grzb","tryb","indyk"];
+  function isNew(d){return String(d||"")>="2027-01-01"}
+  function share(meat,total){if(!(total>0))return null;return Math.floor(meat*10000/total+1e-7)}
   const typeOf=e=>TYPES[e.type]?e.type:"grzb";
   const vals=e=>TYPES[typeOf(e)].keys.map(k=>Number(e[k])||0);
-  const calcE=e=>TYPES[typeOf(e)].calc(vals(e));
+  const calcE=e=>TYPES[typeOf(e)].calc(vals(e),e.date);
 
   const pad=n=>String(n).padStart(2,"0");
   const today=()=>{const d=new Date();return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate())};
@@ -226,7 +234,7 @@ function startApp(){
     $("l1").textContent=T.labels[0];$("l2").textContent=T.labels[1];
     $("f1").placeholder="";$("f2").placeholder="";
     $("f1").value="";$("f2").value="";
-    $("pctBox").style.visibility=t==="grzb"?"visible":"hidden";
+    $("pctBox").style.visibility="visible";
     live();
   }
   ORDER.forEach(k=>$("t-"+k).addEventListener("click",()=>{setType(k);$("f1").focus()}));
@@ -239,7 +247,7 @@ function startApp(){
   function live(){
     const v=readInputs();const T=TYPES[cur];
     const ok=!isNaN(v[0])&&!isNaN(v[1])&&T.ok(v);
-    if(ok){const r=T.calc(v);$("pct").textContent=r.pct==null?"—":fmt(r.pct)+" %";$("money").textContent=fmt(r.money)+" zł"}
+    if(ok){const r=T.calc(v,$("day").value||today());$("pct").textContent=r.pct==null?"—":fmt(r.pct)+" %";$("money").textContent=fmt(r.money)+" zł"}
     else{$("pct").textContent="—";$("money").textContent="—"}
     $("add").disabled=!ok||!store;
   }
@@ -248,8 +256,9 @@ function startApp(){
   function describe(e){
     const t=typeOf(e),T=TYPES[t],v=vals(e);
     if(t==="grzb")return "Cwiartka "+fmtW(v[0])+" · Grzbiet "+fmtW(v[1])+" · "+fmt(calcE(e).pct)+"%";
-    if(t==="tryb")return "Noga "+fmtW(v[0])+" · Kosci "+fmtW(v[1]);
-    return "Udo "+fmtW(v[0])+" · Kosci "+fmtW(v[1]);
+    const pc=calcE(e).pct,ps=pc==null?"":" · "+fmt(pc)+"%";
+    if(t==="tryb")return "Noga "+fmtW(v[0])+" · Kosci "+fmtW(v[1])+ps;
+    return "Udo "+fmtW(v[0])+" · Kosci "+fmtW(v[1])+ps;
   }
 
   function render(){
@@ -298,7 +307,7 @@ function startApp(){
     frag.appendChild(s);
     list.replaceChildren(frag);
   }
-  $("day").addEventListener("change",render);
+  $("day").addEventListener("change",()=>{render();live()});
 
   let histMonth=today().slice(0,7);
   const shiftMonth=(ym,d)=>{let y=+ym.slice(0,4),m=+ym.slice(5)+d;if(m<1){m=12;y--}if(m>12){m=1;y++}return y+"-"+pad(m)};
@@ -356,7 +365,7 @@ function startApp(){
     if(isNaN(v[0])||isNaN(v[1])||!T.ok(v)||!store)return;
     const e={type:cur,date:$("day").value||today(),ts:Date.now()};
     T.keys.forEach((k,i)=>e[k]=v[i]);
-    e.money=T.calc(v).money;
+    e.money=T.calc(v,e.date).money;
     $("add").disabled=true;
     try{await store.add(e);$("f1").value="";$("f2").value="";live();$("f1").focus()}
     catch(err){$("status").textContent="Не удалось сохранить: "+(err&&err.message||"ошибка")+". Попробуйте ещё раз.";live()}
